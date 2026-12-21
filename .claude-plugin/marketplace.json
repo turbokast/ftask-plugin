@@ -1,0 +1,14 @@
+{
+  "name": "ftask",
+  "description": "The ftask plugin: skills and a Stop hook that put anything needing a person on your ftask board.",
+  "owner": {
+    "name": "TurboKast Ltd"
+  },
+  "plugins": [
+    {
+      "name": "ftask",
+      "source": "./",
+      "description": "Skills and a Stop hook that make Claude Code put anything needing a person on the ftask board."
+    }
+  ]
+}

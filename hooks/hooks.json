@@ -1,0 +1,12 @@
+{
+  "description": "Hold back a final reply that asks the human something when this turn put nothing on the ftask board.",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/ask_via_board.py\"", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}
