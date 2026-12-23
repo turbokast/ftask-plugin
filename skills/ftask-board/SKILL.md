@@ -12,8 +12,8 @@ Anything that needs their input is a task on the board, never only a line in cha
 
 1. Check `ftask` is installed (`ftask --version`). If not, tell the human once that this plugin needs the `ftask`
    package (`pipx install ftask`) and carry on without it.
-2. Run `ftask snippet` and follow it: it is the full, version-matched rulebook (exact values, keys, kinds, choices,
-   approve steps, files, messages, `ftask wait`). This skill is the short form.
+2. For anything this page does not cover (files, uploads, long values, waiting on third parties, messages), read
+   [reference.md](reference.md) beside it. `ftask <command> --help` has the exact options.
 3. See what the human did since you last looked: `ftask notes --since 1d`, and `ftask unhandled` for their actions
    nobody has confirmed yet. Their notes, answers and messages are instructions.
 
@@ -44,5 +44,6 @@ Run `ftask wait <key> --for done` as a background command and carry on; you are 
 ## The Stop hook
 
 This plugin also installs a Stop hook: if your final reply asks the human something and this turn added no task and
-no reply on one, the stop is held back once and you are asked to put it on the board (or to stop asking). Set
-`FTASK_ASK_HOOK=off` to switch it off.
+no reply on one, the stop is held back once and you are asked to put it on the board (or to stop asking). If the question
+is on the board already, do not add it again: end by saying so. The human can switch the hook off with
+`FTASK_ASK_HOOK=off`.
