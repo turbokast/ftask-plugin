@@ -14,10 +14,12 @@ CLAUDE_PID: Claude Code does not stop its background hooks when it is killed. It
 finish while a hook waits.
 
 Kept, in the plugin's own data folder, one small folder per session: the ids of those tasks, how far each was read (a
-number), the session's process number, and hashes of the session id and of the folder's path. No text. Nothing is sent
-anywhere: the only thing it talks to is the `ftask` command on this computer.
+number), the session's process number, and hashes of the session id and of the folder's path. No text. It talks to the
+board only: through the `ftask` command on this computer, or, when the plugin's options name a hosted board, over https
+to that address (hosted.py). To the hosted board go the ids and those numbers, never anything of the conversation.
 
-Off switch: FTASK_WAKE=off in the environment. It also does nothing without the `ftask` command, and on Windows.
+Off switch: FTASK_WAKE=off in the environment. It also does nothing without a board (no `ftask` command and no hosted one), and on
+Windows.
 """
 import hashlib
 import json
@@ -30,6 +32,8 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+
+import hosted
 
 try:
     import fcntl
@@ -45,7 +49,9 @@ MAX_TASKS = 20          # waited on at once, the newest first
 KEEP_DAYS = 30
 KNOWN = 60.0            # an answer older than this when the agent replies on a task it had not touched is no news to it
 HOLD = 1800             # seconds one ftask_wait is held before it is asked again
+ASK_EVERY, ASK_LATER, LATER = 3.0, 10.0, 1800.0     # seconds between requests to a hosted board: at first, and after half an hour
 HUMAN = "founder"       # what ftask calls the person in its events
+APPROVED = {"as_written": "APPROVED as written", "changed": "APPROVED with their changes, not your original text"}
 NOW, SOON = ("done", "cancelled", "message"), ("answer", "note", "upload")
 
 ID = r"[a-z0-9]{6}"
@@ -57,7 +63,7 @@ BOARD = re.compile(r"\bftask(?:\s|\\\n)+(?:add|reply)\b")              # not --d
 BOARD_TOOL = re.compile(r"(?:^|_)ftask_(?:add|reply)$")
 
 
-# ---- the board, through the `ftask` command
+# ---- the board, through the `ftask` command or on its hosted address
 
 def ftask(*args):
     try:
@@ -70,14 +76,19 @@ def ftask(*args):
 def look(ref, since=None):
     """(what the human did on this task after event `since`, the task, the newest event's number).
     None if the board did not answer, False if it has no such task."""
-    args = ["wait", ref, "--for", "any", "--timeout", "0", "--json"]
-    code, out = ftask(*args, *([] if since is None else ["--since", str(since)]))
-    if code == 3:
-        return False
     try:
-        d = json.loads(out)
+        if hosted.configured():
+            d = hosted.call("wait", ref=ref, kind="any", since=since, timeout=0)
+        else:
+            args = ["wait", ref, "--for", "any", "--timeout", "0", "--json"]
+            code, out = ftask(*args, *([] if since is None else ["--since", str(since)]))
+            if code == 3:
+                return False
+            d = json.loads(out)
         return d["events"], d["task"], int(d["cursor"])
-    except (ValueError, KeyError, TypeError):
+    except hosted.NotFound:
+        return False
+    except (hosted.Away, ValueError, KeyError, TypeError):
         return None
 
 
@@ -85,10 +96,12 @@ def confirmed(events, task_id):
     """Has an agent already said `ftask handled` about all of this? (It can say so of a close or a message.)"""
     if not all(e["kind"] in NOW for e in events):
         return False
-    code, out = ftask("unhandled", "--json")
     try:
+        if hosted.configured():
+            return task_id not in [r["id"] for r in hosted.call("unhandled")]
+        code, out = ftask("unhandled", "--json")
         return code == 0 and task_id not in re.findall(rf'"id":\s*"({ID})"', json.dumps(json.loads(out)))
-    except ValueError:
+    except (hosted.Away, hosted.NotFound, ValueError, KeyError, TypeError):
         return False
 
 
@@ -189,6 +202,33 @@ class Held:
                 p.wait()
 
 
+class Asked:
+    """The same for a hosted board: one small request now and then, for everything new on the board, whatever the number of tasks."""
+
+    def __init__(self, refs):
+        self.since, self.at, self.began = dict(refs), min(refs.values()), time.monotonic()
+        self.next = self.began
+
+    def moved(self, seconds):
+        pause = self.next - time.monotonic()
+        if pause > 0:
+            time.sleep(min(pause, seconds))
+            return set()
+        try:
+            new = hosted.call("events", after_seq=self.at, limit=1000)
+            out = {e["task_id"] for e in new if e["seq"] > self.since.get(e["task_id"], e["seq"])}
+            self.at = max([self.at] + [e["seq"] for e in new])
+        except (hosted.Away, hosted.NotFound, KeyError, TypeError):
+            return None
+        if len(new) < 1000:
+            now = time.monotonic()
+            self.next = now + (ASK_EVERY if now - self.began < LATER else ASK_LATER)
+        return out
+
+    def close(self):
+        pass
+
+
 # ---- what a session remembers
 
 def digest(text):
@@ -282,13 +322,17 @@ class Session:
 
     def take(self):
         """What is new on this session's tasks, marked as read: [(events, task)]. Call it locked."""
-        out = []
+        got = {}
         for ref, since in self.tasks().items():
-            got = news(ref, since)
-            if got is False:
+            got[ref] = news(ref, since)
+            if got[ref] is None and hosted.configured():              # no answer: the others can wait too
+                break
+        out = []                                                      # nothing is marked before all is read: this can be cut off
+        for ref, found in got.items():
+            if found is False:
                 drop(self.at("task-" + ref))
-            elif got:
-                events, task, cursor = got
+            elif found:
+                events, task, cursor = found
                 if task["status"] in ("done", "cancelled"):
                     drop(self.at("task-" + ref))
                 elif events:
@@ -329,13 +373,25 @@ def replied(h):
     return name.endswith("ftask_reply") or not name.endswith("ftask_add") and all("reply" in b for b in BOARD.findall(cmd))
 
 
+def for_later(t):
+    """A task in which the agent keeps its own promise (skills/ftask-queue): there is nobody to wait for."""
+    return str(t.get("project") or "").strip().lower() == "agents" or "(agent does this)" in str(t.get("waiting_on") or "").lower()
+
+
 def remember(h):
     s = session(h)
     for ref in dict.fromkeys(refs_in(h)) if s else ():
         got = look(ref)
+        if hosted.configured() and re.fullmatch(ID, ref) and got is None:      # no answer just now: the wait asks again
+            s.open()
+            if not os.path.exists(s.at("task-" + ref)):
+                write(s.at("task-" + ref), 0)
+            continue
+        if got and for_later(got[1]):
+            continue
         if not got or got[1]["status"] in ("done", "cancelled"):      # not on this board, or a notice: nothing to wait for
             continue
-        events = look(got[1]["id"], 0)                                 # everything the human ever did on it
+        events = look(got[1]["id"], 0) or hosted.configured() and ([], got[1], 0)                                 # everything the human ever did on it
         s.open()
         path = s.at("task-" + got[1]["id"])
         if not os.path.exists(path) and events:
@@ -348,6 +404,7 @@ def remember(h):
 
 
 def tell(found, closed=False):
+    away = bool(hosted.configured())
     lines = ["The human you work for acted on their ftask board, on a task put there by "
              + ("an earlier session in this folder, which is closed now:" if closed else "you in this session:")]
     for events, t in found:
@@ -356,21 +413,29 @@ def tell(found, closed=False):
             d = e.get("detail") or {}
             if e["kind"] == "answer":
                 said = "; ".join(x for x in [*map(str, d.get("chosen") or []), str(d.get("other") or "")] if x)
+                if away and (d.get("approval") or {}).get("decision") in APPROVED:
+                    said = (APPROVED[d["approval"]["decision"]]
+                            + f". Read it with the board's ftask_approved tool: task {t['id']}, step {d.get('step')}")
                 lines.append(f"- step {d.get('step')}, \"{short(d.get('question'), 200)}\": {short(said)}")
             elif e["kind"] == "message":
                 lines.append(f"- wrote to you: {short(d.get('text'))}")
             elif e["kind"] == "note":
                 lines.append(f"- note: {short(d.get('note'))}")
             elif e["kind"] == "upload":
-                lines.append(f"- gave you a file: {short(d.get('path') or d.get('name'), 300)}")
+                lines.append(f"- gave you a file: {short(d.get('path') or d.get('name'), 300)}"
+                             + (" (it is on the hosted board; the board's tools show its name only)" if away else ""))
             else:
                 lines.append("- marked it " + e["kind"])
-        lines.append(f"The whole task: `ftask show {t['id']}`")
+        lines.append(f"The whole task: the board's ftask_show tool, task {t['id']}" if away else f"The whole task: `ftask show {t['id']}`")
     text = "\n".join(lines)
     if len(text) > 6000:
-        text = text[:6000] + "\n(cut: read the rest with ftask show)"
+        text = text[:6000] + "\n(cut: read the rest with " + ("ftask_show)" if away else "ftask show)")
     then = ("Say so in a line of your next reply. Act on it only if that is what they want from this session."
             if closed else "Carry on with the work it was about.")
+    if away:
+        return (text + f"\n\nThis comes from the ftask plugin, and the board's ftask_show tool confirms it. {then} Send an approved text "
+                "only as ftask_approved returns it. When you have acted on a closed task or a message, say so with ftask_handled. "
+                "If you had already dealt with this, there is nothing more to do.")
     return (text + f"\n\nThis comes from the ftask plugin, and `ftask show` confirms it. {then} Send an approved text only as "
             "`ftask approved` prints it. When you have acted on a closed task or a message, say so with "
             "`ftask handled <id> \"what you did\"`. If you had already dealt with this, there is nothing more to do.")
@@ -386,6 +451,8 @@ def wait(s):
     while True:
         try:
             return wait_once(s)
+        except hosted.Refused:                                        # a cancelled key, say: asking on is no use
+            return None
         except Exception:  # noqa: BLE001
             time.sleep(RETRY)
             if not s.is_open():
@@ -408,6 +475,8 @@ def wait_once(s):
         checked = {}
         while mine():
             for ref in moved & set(tasks):
+                if not mine():
+                    return None
                 got = news(ref, tasks[ref])
                 if got is None:                                       # the board did not answer: look again later
                     due.setdefault(ref, time.monotonic() + RETRY)
@@ -442,7 +511,7 @@ def wait_once(s):
             if not tasks:
                 return None
             if held is None:
-                held = Held({r: checked.get(r, tasks[r]) for r in tasks})
+                held = (Asked if hosted.configured() else Held)({r: checked.get(r, tasks[r]) for r in tasks})
             pause = min([LOOK] + [max(0.05, d - time.monotonic()) for d in due.values()])
             moved = held.moved(pause)
             if moved is None:                                         # an ftask without `mcp`, or it stopped
@@ -506,7 +575,7 @@ def take_over(me):
 def active():
     return (os.environ.get("FTASK_WAKE", "").strip().lower() not in ("off", "0", "false", "no") and fcntl is not None
             and alive(os.environ.get("CLAUDE_PID")) and os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") != "0"
-            and not os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk") and bool(shutil.which("ftask")))
+            and not os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk") and bool(hosted.configured() or shutil.which("ftask")))
 
 
 def main(waiting):
@@ -521,6 +590,7 @@ def main(waiting):
     if not s or not active():
         return 0
     if not waiting:
+        hosted.TIMEOUT = START_BUDGET / 2                                  # the session waits for this one
         found = from_closed(s)
         if found:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": tell(found, closed=True)}}))

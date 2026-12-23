@@ -3,7 +3,8 @@
 Skills and a Stop hook that make Claude Code hand anything that needs a person to your
 [ftask](https://ftask.pages.dev) board, as short one-click tasks, instead of burying questions in chat.
 
-Needs the `ftask` package (`pipx install ftask`) and a board (`ftask serve`).
+Needs a board: the free one on your own computer (`pipx install ftask`, then `ftask serve`), or a hosted one, with nothing more to
+install than this plugin. The hooks need `python3` (3.9 or newer), which macOS and Linux computers with developer tools have.
 
 ## Install
 
@@ -14,6 +15,26 @@ Needs the `ftask` package (`pipx install ftask`) and a board (`ftask serve`).
 
 For Codex, see [Codex](#codex) below.
 
+With the free ftask on this computer that is all: leave the two options empty. (`/mcp` then lists a `board` server with a config
+issue. That is the hosted connection you do not use.)
+
+**With a hosted board**, the plugin needs the board's address (it ends in `/mcp`) and an agent key. Your board makes the key:
+
+1. On your board open Account, connect an agent, and choose Claude Code.
+2. Run the command it gives you in a terminal, with your address and key in it. It installs the plugin too:
+
+   ```
+   claude plugin install ftask --marketplace turbokast/ftask-plugin --config board_url=ADDRESS --config board_key=KEY
+   ```
+
+   Is the plugin there already? Then run `/plugin configure ftask@ftask` in Claude Code instead and paste the two.
+3. Restart Claude Code. `/mcp` now shows `board` as connected. Say: "Ask me something on my ftask board."
+
+Claude Code asks before it uses a new tool. To let it use the board freely, add `mcp__plugin_ftask_board` to the allowed tools
+(`/permissions`).
+
+Connected Claude Code to that board earlier with `claude mcp add`? Take the old connection away: `claude mcp remove --scope user ftask`.
+
 ## What you get
 
 | Piece | What it does |
@@ -21,7 +42,7 @@ For Codex, see [Codex](#codex) below.
 | `ftask-board` skill | When and how to put a task on your board: try first, exact values, one action per task, one-click choices with a recommendation, approve steps for texts, files, `ftask wait` instead of polling. The full rules are in `reference.md` beside it. |
 | `ftask-queue` skill | The agent's own follow-ups as a queue (`ftask agent next / defer / promote / drop`): a promise becomes a dated task, one task at a time, a chore cannot be put off forever. |
 | `ftask-handoff` skill | End of session: a hand-off note on every task worked, finished-but-not-live work gets a go-live task, promises become dated tasks, claims released. |
-| Stop hook | If Claude's final reply asks you something and that turn put nothing on the board, the stop is held back once and Claude is asked to make it a task (or stop asking). Never blocks twice in a row; does nothing if `ftask` is not installed. |
+| Stop hook | If Claude's final reply asks you something and that turn put nothing on the board, the stop is held back once and Claude is asked to make it a task (or stop asking). Never blocks twice in a row; does nothing without a board. |
 | Wake-up | Claude has stopped, and you answer on the board, from your phone for instance: the session carries on by itself. In any terminal. |
 
 Switch them off with `FTASK_ASK_HOOK=off` (Stop hook) and `FTASK_WAKE=off` (wake-up) in the environment.
@@ -37,7 +58,7 @@ Switch them off with `FTASK_ASK_HOOK=off` (Stop hook) and `FTASK_WAKE=off` (wake
 - Once you have closed a task and Claude has been told, that task wakes it no more, also if you reopen it. The 20 newest open tasks
   of a session count.
 - The computer has to be on, and awake. Each time it wakes is a turn, and counts towards your Claude usage.
-- Needs ftask 0.3, and macOS or Linux. Not in `claude -p`: there Claude uses `ftask wait`. An idle session waits for up to two weeks.
+- Needs ftask 0.3, and macOS or Linux. Not in `claude -p`: there Claude waits by asking the board. An idle session waits for up to two weeks.
 
 ## Codex
 
@@ -70,7 +91,7 @@ What to expect:
 - The computer has to be on, and awake. Each time it wakes is a turn, and counts towards your Codex usage. A session waits for up
   to 7 days after its last turn.
 - Tried with Codex 0.174.0 on Linux, also with its background server at 0.180.0. Not tried on macOS. Needs `python3`. Not on Windows.
-- The Stop hook that holds back questions is for Claude Code only. The skills come along, and use the `ftask` command.
+- The Stop hook that holds back questions is for Claude Code only. The skills come along, and use the board's tools or the `ftask` command.
 
 What runs: when Codex's turn ends and the session has tasks on the board, one small Python process stays in the background. It asks
 Codex for the board's address and key (`codex mcp get`), asks the board, and nobody else, for news, and passes what you did or
@@ -83,7 +104,7 @@ A session's notes are deleted 30 days after it last used them. Switch it off wit
 
 ## Three ways to use it
 
-Start `ftask serve`, then say to Claude Code:
+With your board open, say to Claude Code:
 
 1. "Get the site ready to launch. Ask me on my ftask board which day it should go live." You get a one-tap question.
 2. "Draft the reply to Sam and put it on my board for approval. Send only what I approve." You approve, edit or refuse the exact text.
@@ -91,26 +112,39 @@ Start `ftask serve`, then say to Claude Code:
 
 ## What runs in Claude Code, and what it can see
 
-The hooks are two local Python scripts (`hooks/ask_via_board.py` and `hooks/wake.py`, standard library only). They send nothing
-anywhere and never open your conversation file. Claude Code hands them these moments, with the text that belongs to each; they look at it and
+The hooks are local Python scripts (`hooks/ask_via_board.py` and `hooks/wake.py`, with `hooks/hosted.py`; standard library only). They
+never open your conversation file, and with the free ftask they send nothing anywhere. With a hosted board, `wake.py` asks that board,
+and nobody else, what is new. Claude Code hands them these moments, with the text that belongs to each; they look at it and
 do not keep it:
 
 | When | What it is handed | What it does |
 |---|---|---|
 | A turn starts (you send a prompt, or a background job reports back) | the prompt | Notes that a new turn began. |
-| Claude has run an `ftask` command, or the board's add or reply tool | the command | If it was `add` or `reply`, notes that this turn used the board, and which task it was, and `wake.py` stays running in the background with one `ftask mcp` process to hand Claude what you do on it. Now and then Claude Code also passes a command it cannot read. |
+| Claude has run an `ftask` command, or the board's add or reply tool | the command | If it was `add` or `reply`, notes that this turn used the board, and which task it was, and `wake.py` stays running in the background with one `ftask mcp` process (with a hosted board: a small request every 3 seconds, after half an hour every 10) to hand Claude what you do on it. Now and then Claude Code also passes a command it cannot read. |
 | Claude stops | the final reply | Looks for a question or a request near the end, and holds it back once if the turn did not use the board. It goes by wording, so it can misjudge. The background wait goes on while the session has open tasks on the board. |
 | A session starts or is resumed | the folder | Looks whether you acted on tasks of a closed session, as described above. |
-| The session ends | nothing they use | Deletes the note and ends the wait, within about two seconds. If Claude Code is killed the wait ends too. |
+| The session ends | nothing they use | Deletes the note and ends the wait, within about two seconds (up to about 10 if a hosted board is not answering just then). If Claude Code is killed the wait ends too. |
 
 What is kept, in the plugin's own data folder: per session a single 0 or 1, deleted at your next prompt after a week if it was left
 behind; and for a session with open tasks their ids, how far each was read (a number), Claude Code's process number, and hashes of
 the session's id and of the folder's path, deleted when the tasks are closed or after a month. None of your words. With both hooks
-switched off, or without `ftask`, nothing is noted. The skills tell Claude to run the `ftask` command, which
-keeps your tasks on your computer until you delete them. Uninstalling the plugin everywhere removes its data folder, unless you
+switched off, or without a board, nothing is noted. The skills tell Claude to use your board. The `ftask` command keeps your tasks
+on your computer until you delete them. Uninstalling the plugin everywhere removes its data folder, unless you
 choose to keep it.
 
-If something looks wrong: check that `ftask --version` answers in your terminal and that `ftask serve` is running. Problems and
+### With a hosted board
+
+- What Claude puts on a task goes to the board at the address you filled in, and so does the agent key, over https. `wake.py` sends that
+  board the ids of this session's tasks and how far each was read. Nothing of your conversation is sent by the plugin itself.
+- Claude Code keeps the key in its credential store, not in `settings.json`. The hooks get it from Claude Code each time and do not store
+  it. The key can add and read tasks; it cannot answer or approve for you. Cancel it on your board's Account page.
+- Files cannot be handed over in either direction this way yet: Claude puts texts on the card and uses links.
+- Boards hosted by TurboKast: [Privacy](https://ftask-friends.pages.dev/privacy).
+
+If something looks wrong with a hosted board: `/mcp` says whether `board` is connected. "Config issue" means the address is missing,
+a refused key was cancelled or not pasted whole. The address must start with `https://`. If the tools work but Claude never wakes up,
+see that `python3` runs in your terminal and can open https addresses (Python from python.org on a Mac needs its "Install
+Certificates" step once). With the free ftask: check that `ftask --version` answers in your terminal and that `ftask serve` is running. Problems and
 questions: https://github.com/turbokast/ftask-plugin/issues or support@turbokast.com.
 
 ## Tests

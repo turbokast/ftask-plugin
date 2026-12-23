@@ -5,7 +5,10 @@ description: Finish a job and end the session cleanly with ftask - hand-off note
 
 # End of session: the task is the memory
 
-The next session knows only what is written on the board. Before you stop:
+The next session knows only what is written on the board. Before you stop, do the seven things below. On a hosted board without
+the `ftask` command use the board's tools (table in the ftask-board skill) and leave out the claims; there is no tool for notes, so the
+hand-off goes in the `why` of a follow-up task in the "Agents" project (see the ftask-queue skill), and `ftask_reply` is only for what
+the human should read.
 
 1. **Every task you worked gets a note** (`ftask note <id> "..."`): what is done (with evidence: commit, test count,
    link), what is not, and the exact next step. Write it for a stranger: file paths, branch names, commands.

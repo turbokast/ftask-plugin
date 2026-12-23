@@ -1,5 +1,9 @@
 # The ftask board: full rules for ftask 0.3
 
+The rules are the same on a hosted board, with the board's tools in place of the commands: the table "The same with tools" in
+[SKILL.md](SKILL.md) says which is which. There, files cannot be attached or read, and `--by`, `--not-before` on the command line and
+the default address below do not apply (your key's name is the author; a step has `not_before`).
+
 When the human must do something you cannot (create an account, pay, verify identity, approve, click in a web console, make a decision), add a task to their `ftask` board instead of (or as well as) describing it in chat. They work through the board in a browser, often on their phone (`ftask serve`, default http://localhost:4747). They may not read your chat output at all: anything that needs their input is a task, never only a line in chat.
 
 - Try it yourself first. Hand over only what really needs a person: payment, identity checks, CAPTCHAs, binding decisions, posts in their own voice, phone calls. For a `do`, `console` or `sign-in` task, say what you tried with `--tried "..."`.

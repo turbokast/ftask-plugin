@@ -12,9 +12,10 @@ How it knows, without ever opening the conversation file: one small file per ses
   Stop                                     reads it, and the final reply that Claude Code hands to Stop hooks
   SessionEnd                               deletes it
 With no such file (the plugin was installed in the middle of a turn, or the folder cannot be written) the stop goes through.
-Nothing else is stored, and nothing is sent anywhere.
+Nothing else is stored, and this script sends nothing anywhere.
 
-Off switch: FTASK_ASK_HOOK=off in the environment. It also does nothing when the `ftask` command is not installed.
+Off switch: FTASK_ASK_HOOK=off in the environment. It also does nothing without a board: no `ftask`
+command, and no hosted board in the plugin's options (hosted.py).
 """
 import hashlib
 import json
@@ -23,6 +24,8 @@ import re
 import shutil
 import sys
 import time
+
+import hosted
 
 ASKS = re.compile(
     r"(\?[\s*_)]*(?:\([^()\n]{1,40}\)[\s*_]*)?$|\?\s+(?:please\s+)?(?:reply|answer|choose|pick)\b|"
@@ -74,7 +77,10 @@ def end_session(h):
 
 def used_board(h):
     """Is this finished tool call `ftask add` or `ftask reply`, as a command or through the MCP server?"""
-    return bool(BOARD_TOOL.search(str(h.get("tool_name") or "")) or BOARD.search(str((h.get("tool_input") or {}).get("command") or "")))
+    said = h.get("tool_input") or {}
+    if BOARD_TOOL.search(str(h.get("tool_name") or "")):
+        return str(said.get("project") or "").strip().lower() != "agents"      # the agent's own follow-ups: not a question to the human
+    return bool(BOARD.search(str(said.get("command") or "")))
 
 
 def nothing_on_board(h):
@@ -88,7 +94,15 @@ def nothing_on_board(h):
 
 
 def active():
-    return (os.environ.get("FTASK_ASK_HOOK", "").strip().lower() not in ("off", "0", "false", "no")) and bool(shutil.which("ftask"))
+    return (os.environ.get("FTASK_ASK_HOOK", "").strip().lower() not in ("off", "0", "false", "no")) and bool(
+        hosted.configured() or shutil.which("ftask"))
+
+
+COMMAND = ("it on the board now as a one-click task (`ftask add` with --key, --kind decide and a --step with --choice "
+           "options, your recommendation first; or `ftask reply <key>` on the task it is about)")
+HOSTED = ("it on the board now as a one-click task (the board's ftask_add tool, with a key, kind decide and a step with "
+          "choices, your recommendation first; or its ftask_reply tool on the task it is about; if the board's tools are not "
+          "there, look for them with your tool search, and if they do not answer, say that the board could not be reached)")
 
 
 def decide(h):
@@ -103,8 +117,7 @@ def decide(h):
     return {"decision": "block", "reason": (
         "Anything that needs the human's input belongs on their ftask board, not only in chat (they may not read this "
         f"output). Your reply seems to ask them something (\"...{snippet}...\") and this turn added no task. Either put "
-        "it on the board now as a one-click task (`ftask add` with --key, --kind decide and a --step with --choice "
-        "options, your recommendation first; or `ftask reply <key>` on the task it is about), then end with one line "
+        + (HOSTED if hosted.configured() else COMMAND) + ", then end with one line "
         "saying it is on the board; or, if it is on the board already, do not add it again, only say so; or, if no input is "
         "needed, end with a reply that asks nothing. Do not ask the human "
         "to run a command you could run yourself.")}

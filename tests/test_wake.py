@@ -73,10 +73,13 @@ class WakeTests(unittest.TestCase):
         out, err = p.communicate(timeout=20)
         return p.returncode, out, err
 
+    def tool(self, tid, did, cmd):
+        """What Claude Code tells the hook about that `ftask add` or `ftask reply`."""
+        return {"tool_name": "Bash", "tool_input": {"command": cmd}, "tool_response": {"stdout": did.format(tid) + "\n"}}
+
     def add(self, tid="aaaaaa", did="created {} [p/x]", cmd="ftask add --title X", keep=False, **k):
         """Claude runs `ftask add`. That starts a wait: returned if `keep`, else stopped, so a test has only its own."""
-        p = self.start("PostToolUse", "wait", tool_name="Bash", tool_input={"command": cmd},
-                       tool_response={"stdout": did.format(tid) + "\n"}, **k)
+        p = self.start("PostToolUse", "wait", **self.tool(tid, did, cmd), **k)
         s = wake.Session(os.path.join(self.dir, "data", "sessions", wake.digest(k.get("sid", "s1"))))
         for _ in range(100):
             if os.path.exists(s.at("wait")) and tid in s.tasks():

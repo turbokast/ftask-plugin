@@ -10,8 +10,17 @@ Anything that needs their input is a task on the board, never only a line in cha
 
 ## First
 
-1. Check `ftask` is installed (`ftask --version`). If not, tell the human once that this plugin needs the `ftask`
-   package (`pipx install ftask`) and carry on without it.
+1. Find the board. If you have the tools of the plugin's own server (`mcp__plugin_ftask_board__ftask_add` and the others;
+   they may first have to be loaded with your tool search), the human's board is a hosted one: use those tools for
+   everything, also where a command is written below, and not the `ftask` command, which may be another board. The table
+   "The same with tools" says which is which. The same goes for
+   `ftask_*` tools from another server (as in Codex) when `ftask_attach` is not among them: that board is hosted too. With
+   `ftask_attach` the board is on this computer, and tools and command reach the same one. Without any tools, use the `ftask`
+   command (`ftask --version`). With none of these, tell the human once:
+   this plugin needs either the `ftask` package (`pipx install ftask`), or the address and key of a hosted board
+   (`/plugin configure ftask@ftask`). Then carry on without it. A `board` server with no address set is no fault when the
+   command is there. One that has an address but did not connect is: say so once (with a 401 the key was cancelled or not
+   pasted whole; a new one goes in with `/plugin configure ftask@ftask`), and do not put the task on another board instead.
 2. For anything this page does not cover (files, uploads, long values, waiting on third parties, messages), read
    [reference.md](reference.md) beside it. `ftask <command> --help` has the exact options.
 3. See what the human did since you last looked: `ftask notes --since 1d`, and `ftask unhandled` for their actions
@@ -35,14 +44,30 @@ Anything that needs their input is a task on the board, never only a line in cha
   anything in their own voice: ask.
 - Never hand the human a command to run. Automate it, or make it a task with the exact steps.
 
+## The same with tools
+
+| Command | Tool |
+|---|---|
+| `ftask add` | `ftask_add` with `project`, `title`, `key`; `steps` as a list of `{text, value, link, choices, multi, approve, to, subject, upload, label}`; `why`, `minutes`, `priority`, `kind`, `tried`, `waiting_on` |
+| `ftask notes`, `ftask unhandled` | `ftask_news` |
+| `ftask show`, `ftask list` | `ftask_show`, `ftask_list` |
+| `ftask reply`, `ftask handled` | `ftask_reply`, `ftask_handled` |
+| `ftask approved --text-only`, then `ftask used` | `ftask_approved`, then `ftask_used` |
+| `ftask wait` | `ftask_wait` with the `cursor` you got back; on `timed_out`, call it again with the new one |
+| `ftask done`, `ftask cancel` | `ftask_close`: `finished` or `withdrawn` |
+
+Files do not travel through a hosted board's tools: `ftask attach` has no tool, and of a file the human uploads you see the
+name only. Put a text on the card itself, and give a file as a link the human can open. Do not add an upload step you cannot
+read: ask for what is in the file, or for a link to it.
+
 ## Waiting
 
 In an open Claude Code session you need not wait or poll: put the task on the board, say so, and end your turn. This plugin
 starts a new turn with what they did as soon as they close the task, answer or write to you. Such a message is the plugin's,
-and `ftask show <id>` confirms it.
+and `ftask show <id>` (`ftask_show`) confirms it.
 
 In `claude -p`, on Windows, or with `FTASK_WAKE=off`, run `ftask wait <key> --for done` as a background command and carry on;
-you are told when it exits. Pass the printed `cursor` back with `--since` next time.
+you are told when it exits (with tools: call `ftask_wait` until it no longer times out). Pass the printed `cursor` back with `--since` next time.
 
 When they close a task or write to you, act on it, answer on the task with
 `ftask reply <key> "..."`, and confirm with `ftask handled <key> "what you did"`.

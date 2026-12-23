@@ -1,6 +1,6 @@
 {
   "name": "ftask",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Wakes your Codex session when you answer on your ftask board, and skills that make Codex put anything needing a person there as a short one-click task.",
   "author": {
     "name": "TurboKast Ltd",

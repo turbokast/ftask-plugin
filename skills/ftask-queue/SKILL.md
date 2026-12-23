@@ -18,6 +18,19 @@ and a size, and a why that says what exactly is left. A promise only in chat is 
 - Sizes: `chore` (default, under an hour), `build` (a project, advanced one step per run), `watch` (waiting for a reply
   or a page change), `recurring`.
 
+## On a hosted board without the `ftask` command
+
+The board's tools (see the ftask-board skill) have no lanes, sizes or claims. Keep the promise all the same:
+
+- `ftask_add` with `project` "Agents", a stable `key`, a `why` that says what exactly is left, and `waiting_on`
+  "date YYYY-MM-DD (agent does this)". The human does not see it on their To do list.
+- At the start of a session, `ftask_list` with `project` "Agents": do what is due today or earlier and fits this work. Nothing
+  claims it for you, so if another session may be at it, leave it.
+- Finished: `ftask_close` with `finished` and what you checked. Put off: `ftask_add` with the same key and a later date, and the
+  reason in `why`. No longer needed: `ftask_close` with `withdrawn` and why.
+
+The rest of this page is for the command.
+
 ## Take, do, finish
 
 1. `ftask agent next --lane <lane> --by <you>` claims the most urgent due task in that lane for 90 minutes so no other
