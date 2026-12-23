@@ -147,10 +147,12 @@ class ManifestTests(unittest.TestCase):
         market = json.load(open(os.path.join(ROOT, ".claude-plugin", "marketplace.json")))
         self.assertEqual(market["plugins"][0]["name"], plugin["name"])
         hooks = json.load(open(os.path.join(ROOT, "hooks", "hooks.json")))
-        self.assertEqual(set(hooks["hooks"]), {"UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd"})
+        self.assertEqual(set(hooks["hooks"]), {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd"})
         for groups in hooks["hooks"].values():
-            for g in groups:
-                self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/ask_via_board.py", g["hooks"][0]["command"])
+            for x in (x for g in groups for x in g["hooks"]):
+                self.assertRegex(x["command"], r'^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/hooks/(ask_via_board|wake)\.py"( wait)?$')
+                self.assertEqual(x["command"].endswith(" wait"), x.get("asyncRewake", False))     # only the wait runs behind
+                self.assertLess(x["timeout"] * 1000, 2 ** 31)                                      # a longer timer fires at once
         for name in ("ftask-board", "ftask-queue", "ftask-handoff"):
             text = open(os.path.join(ROOT, "skills", name, "SKILL.md")).read()
             self.assertTrue(text.startswith("---\nname: " + name + "\ndescription: "), name)

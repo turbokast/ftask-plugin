@@ -8,7 +8,7 @@
     {
       "name": "ftask",
       "source": "./",
-      "description": "Skills and a Stop hook that make Claude Code put anything needing a person on the ftask board."
+      "description": "Skills and hooks that make Claude Code put anything needing a person on the ftask board, and wake it when you answer."
     }
   ]
 }

@@ -37,8 +37,14 @@ Anything that needs their input is a task on the board, never only a line in cha
 
 ## Waiting
 
-Run `ftask wait <key> --for done` as a background command and carry on; you are told when it exits. Pass the printed
-`cursor` back with `--since` next time. When they close a task or write to you, act on it, answer on the task with
+In an open Claude Code session you need not wait or poll: put the task on the board, say so, and end your turn. This plugin
+starts a new turn with what they did as soon as they close the task, answer or write to you. Such a message is the plugin's,
+and `ftask show <id>` confirms it.
+
+In `claude -p`, on Windows, or with `FTASK_WAKE=off`, run `ftask wait <key> --for done` as a background command and carry on;
+you are told when it exits. Pass the printed `cursor` back with `--since` next time.
+
+When they close a task or write to you, act on it, answer on the task with
 `ftask reply <key> "..."`, and confirm with `ftask handled <key> "what you did"`.
 
 ## The Stop hook

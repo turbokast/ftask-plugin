@@ -1,6 +1,29 @@
 {
-  "description": "Hold back a final reply that asks the human something when this turn put nothing on the ftask board. Never opens the conversation file.",
+  "description": "Hold back a final reply that asks the human something when this turn put nothing on the ftask board, and wake the session when the human acts on a task it put there. Never opens the conversation file.",
   "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\"",
+            "timeout": 60
+          }
+        ]
+      },
+      {
+        "matcher": "resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\" wait",
+            "asyncRewake": true,
+            "timeout": 1209600
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [
@@ -8,6 +31,16 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/ask_via_board.py\"",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\" wait",
+            "asyncRewake": true,
+            "timeout": 1209600
           }
         ]
       }
@@ -27,6 +60,20 @@
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/ask_via_board.py\"",
             "timeout": 10,
             "if": "Bash(*/ftask *)"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\" wait",
+            "timeout": 1209600,
+            "if": "Bash(ftask *)",
+            "asyncRewake": true
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\" wait",
+            "timeout": 1209600,
+            "if": "Bash(*/ftask *)",
+            "asyncRewake": true
           }
         ]
       },
@@ -37,6 +84,12 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/ask_via_board.py\"",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\" wait",
+            "timeout": 1209600,
+            "asyncRewake": true
           }
         ]
       }
@@ -50,6 +103,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\" wait",
+            "asyncRewake": true,
+            "timeout": 1209600
+          }
+        ]
       }
     ],
     "SessionEnd": [
@@ -58,6 +121,11 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/ask_via_board.py\"",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\"",
             "timeout": 1
           }
         ]

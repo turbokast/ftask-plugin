@@ -20,8 +20,22 @@ Needs the `ftask` package (`pipx install ftask`) and a board (`ftask serve`).
 | `ftask-queue` skill | The agent's own follow-ups as a queue (`ftask agent next / defer / promote / drop`): a promise becomes a dated task, one task at a time, a chore cannot be put off forever. |
 | `ftask-handoff` skill | End of session: a hand-off note on every task worked, finished-but-not-live work gets a go-live task, promises become dated tasks, claims released. |
 | Stop hook | If Claude's final reply asks you something and that turn put nothing on the board, the stop is held back once and Claude is asked to make it a task (or stop asking). Never blocks twice in a row; does nothing if `ftask` is not installed. |
+| Wake-up | Claude has stopped, and you answer on the board, from your phone for instance: the session carries on by itself. In any terminal. |
 
-Switch the hook off with `FTASK_ASK_HOOK=off` in the environment.
+Switch them off with `FTASK_ASK_HOOK=off` (Stop hook) and `FTASK_WAKE=off` (wake-up) in the environment.
+
+### When it wakes up
+
+- At once when you press Mark done, cancel the task or write a message. After an answer, a note or a file it waits until you have
+  done nothing more on that task for 8 seconds, so that three answers are one turn and not three. Ticking a step wakes nobody.
+- Only for the tasks this session put on the board or replied on. Two sessions side by side each get their own.
+- If you have set ftask to notify agents only when you close a task (`notify-on` is `close`), it keeps to that.
+- Closed the session? Open it again (`claude --resume`, `claude --continue`) and it carries on with your answer. Or start a new one
+  in the same folder: it tells you what was answered, but does not act on it unasked. `/clear` counts as closing.
+- Once you have closed a task and Claude has been told, that task wakes it no more, also if you reopen it. The 20 newest open tasks
+  of a session count.
+- The computer has to be on, and awake. Each time it wakes is a turn, and counts towards your Claude usage.
+- Needs ftask 0.3, and macOS or Linux. Not in `claude -p`: there Claude uses `ftask wait`. An idle session waits for up to two weeks.
 
 ## Three ways to use it
 
@@ -29,23 +43,26 @@ Start `ftask serve`, then say to Claude Code:
 
 1. "Get the site ready to launch. Ask me on my ftask board which day it should go live." You get a one-tap question.
 2. "Draft the reply to Sam and put it on my board for approval. Send only what I approve." You approve, edit or refuse the exact text.
-3. "The domain needs renewing and only I can pay. Put the steps on my board, wait, then carry on." You get the link and the values to copy; Claude carries on when you press Mark done.
+3. "The domain needs renewing and only I can pay. Put the steps on my board, wait, then carry on." You get the link and the values to copy; Claude carries on when you press Mark done, even hours later.
 
 ## What runs, and what it can see
 
-The hook is one local Python script (`hooks/ask_via_board.py`, standard library only). It sends nothing anywhere and never opens
-your conversation file. Claude Code hands it these moments, with the text that belongs to them; it looks at that text and
-does not keep it:
+The hooks are two local Python scripts (`hooks/ask_via_board.py` and `hooks/wake.py`, standard library only). They send nothing
+anywhere and never open your conversation file. Claude Code hands them these moments, with the text that belongs to each; they look at it and
+do not keep it:
 
 | When | What it is handed | What it does |
 |---|---|---|
 | A turn starts (you send a prompt, or a background job reports back) | the prompt | Notes that a new turn began. |
-| Claude has run an `ftask` command, or the board's add or reply tool | the command | If it was `add` or `reply`, notes that this turn used the board. Now and then Claude Code also passes a command it cannot read. |
-| Claude stops | the final reply | Looks for a question or a request near the end, and holds it back once if the turn did not use the board. It goes by wording, so it can misjudge. |
-| The session ends | nothing it uses | Deletes its note. |
+| Claude has run an `ftask` command, or the board's add or reply tool | the command | If it was `add` or `reply`, notes that this turn used the board, and which task it was, and `wake.py` stays running in the background with one `ftask mcp` process to hand Claude what you do on it. Now and then Claude Code also passes a command it cannot read. |
+| Claude stops | the final reply | Looks for a question or a request near the end, and holds it back once if the turn did not use the board. It goes by wording, so it can misjudge. The background wait goes on while the session has open tasks on the board. |
+| A session starts or is resumed | the folder | Looks whether you acted on tasks of a closed session, as described above. |
+| The session ends | nothing they use | Deletes the note and ends the wait, within about two seconds. If Claude Code is killed the wait ends too. |
 
-The note is a single 0 or 1 per session in the plugin's own data folder. One left behind is deleted at your next prompt after a
-week. With the hook switched off, or without `ftask`, it notes nothing. The skills tell Claude to run the `ftask` command, which
+What is kept, in the plugin's own data folder: per session a single 0 or 1, deleted at your next prompt after a week if it was left
+behind; and for a session with open tasks their ids, how far each was read (a number), Claude Code's process number, and hashes of
+the session's id and of the folder's path, deleted when the tasks are closed or after a month. None of your words. With both hooks
+switched off, or without `ftask`, nothing is noted. The skills tell Claude to run the `ftask` command, which
 keeps your tasks on your computer until you delete them. Uninstalling the plugin everywhere removes its data folder, unless you
 choose to keep it.
 
