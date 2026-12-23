@@ -1,4 +1,4 @@
-# ftask plugin for Claude Code
+# ftask plugin for Claude Code and Codex
 
 Skills and a Stop hook that make Claude Code hand anything that needs a person to your
 [ftask](https://ftask.pages.dev) board, as short one-click tasks, instead of burying questions in chat.
@@ -11,6 +11,8 @@ Needs the `ftask` package (`pipx install ftask`) and a board (`ftask serve`).
 /plugin marketplace add turbokast/ftask-plugin
 /plugin install ftask@ftask
 ```
+
+For Codex, see [Codex](#codex) below.
 
 ## What you get
 
@@ -37,6 +39,46 @@ Switch them off with `FTASK_ASK_HOOK=off` (Stop hook) and `FTASK_WAKE=off` (wake
 - The computer has to be on, and awake. Each time it wakes is a turn, and counts towards your Claude usage.
 - Needs ftask 0.3, and macOS or Linux. Not in `claude -p`: there Claude uses `ftask wait`. An idle session waits for up to two weeks.
 
+## Codex
+
+Codex puts a question on your board and stops. You answer hours later from your phone, and Codex carries on by
+itself. It works with a board on another computer, such as a hosted one, and with a local one.
+
+1. Connect Codex to your board as an MCP server first. A hosted board shows you the lines to paste; for a local one:
+   `codex mcp add ftask -- ftask mcp`.
+2. Then, in a terminal:
+
+```
+codex plugin marketplace add turbokast/ftask-plugin
+codex plugin add ftask@ftask
+```
+
+3. Start Codex again. It asks you to review six hooks: they are all `hooks/codex_wake.py`, described here. Until you trust them
+   nothing wakes up. After an update of the plugin it asks again.
+
+What to expect:
+
+- Mark done, cancelling and a message wake it at once. After an answer, a note or a file it waits until you have done nothing
+  more for 8 seconds, so that three answers are one turn. Ticking a step wakes nobody.
+- Only the session that put the task on the board, or replied on it, wakes up, and only for the tasks it handled with the board's
+  tools. It does not follow tasks added with the `ftask` command. It follows its 12 newest, and stops following one that is closed
+  and handled.
+- Closed the window? Codex itself keeps the session for another minute, and an answer in that minute is still acted on. After that nothing
+  runs. When you resume the session, it hears what you did right after its first turn.
+- The computer has to be on, and awake. Each time it wakes is a turn, and counts towards your Codex usage. A session waits for up
+  to 7 days after its last turn.
+- Tried with Codex 0.174.0 on Linux, also with its background server at 0.180.0. Not tried on macOS. Needs `python3`. Not on Windows.
+- The Stop hook that holds back questions is for Claude Code only. The skills come along, and use the `ftask` command.
+
+What runs: when Codex's turn ends and the session has tasks on the board, one small Python process stays in the background. It asks
+Codex for the board's address and key (`codex mcp get`), asks the board, and nobody else, for news, and passes what you did or
+wrote on with `codex queue`. During a turn it sleeps. It ends when the session ends (within
+two minutes), when Codex is gone, or when the board refuses the
+key. When Codex restarts its own background server, as it does for an update, it carries on.
+It never opens your conversation file. In the plugin's data folder it keeps, per session: the session's id and folder, the name of
+the MCP server, and the ids, keys, titles and how far it had read of the tasks it follows. Never the board's key, or what you wrote.
+A session's notes are deleted 30 days after it last used them. Switch it off with `FTASK_WAKE=off` in the environment Codex starts in.
+
 ## Three ways to use it
 
 Start `ftask serve`, then say to Claude Code:
@@ -45,7 +87,7 @@ Start `ftask serve`, then say to Claude Code:
 2. "Draft the reply to Sam and put it on my board for approval. Send only what I approve." You approve, edit or refuse the exact text.
 3. "The domain needs renewing and only I can pay. Put the steps on my board, wait, then carry on." You get the link and the values to copy; Claude carries on when you press Mark done, even hours later.
 
-## What runs, and what it can see
+## What runs in Claude Code, and what it can see
 
 The hooks are two local Python scripts (`hooks/ask_via_board.py` and `hooks/wake.py`, standard library only). They send nothing
 anywhere and never open your conversation file. Claude Code hands them these moments, with the text that belongs to each; they look at it and
