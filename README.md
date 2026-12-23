@@ -50,11 +50,13 @@ itself. It works with a board on another computer, such as a hosted one, and wit
 
 ```
 codex plugin marketplace add turbokast/ftask-plugin
+codex plugin marketplace upgrade ftask
 codex plugin add ftask@ftask
 ```
 
 3. Start Codex again. It asks you to review six hooks: they are all `hooks/codex_wake.py`, described here. Until you trust them
-   nothing wakes up. After an update of the plugin it asks again.
+   nothing wakes up. After an update of the plugin it asks again. If it
+   says "plugin contents changed; hook approval required", start Codex once more and approve them again.
 
 What to expect:
 
