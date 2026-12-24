@@ -5,7 +5,7 @@ Skills and a Stop hook that make Claude Code hand anything that needs a person t
 
 Needs a board: the free one on your own computer (`pipx install ftask`, then `ftask serve`), or a hosted one, with nothing more to
 install than this plugin. The hooks need Python 3.9 or newer: `python3` on macOS and Linux, where computers with developer tools have it; on
-Windows the one from python.org, with or without Git for Windows.
+Windows the one from python.org. Claude Code fetches plugins with Git, so on Windows install [Git for Windows](https://git-scm.com/downloads/win) first.
 
 ## Install
 
