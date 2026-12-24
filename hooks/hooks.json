@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\"",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.ps1\"; exit $LASTEXITCODE",
             "timeout": 60
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\" wait",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.ps1\"; exit $LASTEXITCODE",
             "asyncRewake": true,
             "timeout": 1209600
           }
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/ask_via_board.py\"",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/ask.ps1\"; exit $LASTEXITCODE",
             "timeout": 10
           }
         ]
@@ -38,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\" wait",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.ps1\"; exit $LASTEXITCODE",
             "asyncRewake": true,
             "timeout": 1209600
           }
@@ -47,32 +47,58 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/ask_via_board.py\"",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/ask.ps1\"; exit $LASTEXITCODE",
             "timeout": 10,
             "if": "Bash(ftask *)"
           },
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/ask_via_board.py\"",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/ask.ps1\"; exit $LASTEXITCODE",
             "timeout": 10,
             "if": "Bash(*/ftask *)"
           },
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\" wait",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.ps1\"; exit $LASTEXITCODE",
             "timeout": 1209600,
             "if": "Bash(ftask *)",
             "asyncRewake": true
           },
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\" wait",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.ps1\"; exit $LASTEXITCODE",
             "timeout": 1209600,
             "if": "Bash(*/ftask *)",
+            "asyncRewake": true
+          },
+          {
+            "type": "command",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/ask.ps1\"; exit $LASTEXITCODE",
+            "timeout": 10,
+            "if": "PowerShell(*ftask*)"
+          },
+          {
+            "type": "command",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/ask.ps1\"; exit $LASTEXITCODE",
+            "timeout": 10,
+            "if": "Bash(*ftask.exe *)"
+          },
+          {
+            "type": "command",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.ps1\"; exit $LASTEXITCODE",
+            "timeout": 1209600,
+            "if": "PowerShell(*ftask*)",
+            "asyncRewake": true
+          },
+          {
+            "type": "command",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.ps1\"; exit $LASTEXITCODE",
+            "timeout": 1209600,
+            "if": "Bash(*ftask.exe *)",
             "asyncRewake": true
           }
         ]
@@ -82,12 +108,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/ask_via_board.py\"",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/ask.ps1\"; exit $LASTEXITCODE",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\" wait",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.ps1\"; exit $LASTEXITCODE",
             "timeout": 1209600,
             "asyncRewake": true
           }
@@ -99,7 +125,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/ask_via_board.py\"",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/ask.ps1\"; exit $LASTEXITCODE",
             "timeout": 10
           }
         ]
@@ -108,7 +134,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\" wait",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.ps1\"; exit $LASTEXITCODE",
             "asyncRewake": true,
             "timeout": 1209600
           }
@@ -120,13 +146,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/ask_via_board.py\"",
-            "timeout": 1
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/ask.ps1\"; exit $LASTEXITCODE",
+            "timeout": 2
           },
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.py\"",
-            "timeout": 1
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.ps1\"; exit $LASTEXITCODE",
+            "timeout": 2
           }
         ]
       }

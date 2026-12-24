@@ -18,27 +18,29 @@ number), the session's process number, and hashes of the session id and of the f
 board only: through the `ftask` command on this computer, or, when the plugin's options name a hosted board, over https
 to that address (hosted.py). To the hosted board go the ids and those numbers, never anything of the conversation.
 
-Off switch: FTASK_WAKE=off in the environment. It also does nothing without a board (no `ftask` command and no hosted one), and on
-Windows.
+Off switch: FTASK_WAKE=off in the environment. It also does nothing without a board (no `ftask` command and no hosted one).
+What Windows does differently is in windows.py.
 """
 import hashlib
 import json
 import os
+import queue
 import re
 import secrets
-import select
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from contextlib import contextmanager
 
 import hosted
 
-try:
+if os.name == "nt":
+    import windows
+else:
     import fcntl
-except ImportError:                                                   # Windows
-    fcntl = None
+    windows = None
 
 SETTLE = 8.0            # seconds of quiet after an answer or a note: the next answer, or Done, usually follows at once
 SETTLE_MAX = 60.0
@@ -58,16 +60,28 @@ ID = r"[a-z0-9]{6}"
 SAID = re.compile(rf"^(?:(?:created|updated|unchanged) ({ID})\b|({ID}) reply sent)", re.M)      # what `ftask` prints
 SAID_JSON = re.compile(rf'"id":\s*"({ID})"')
 KEY = re.compile(r"""--key(?:\s+|=)(?:"([^"$`\\]+)"|'([^']+)'|([^\s"'$`\\;|&)]+))""")
-REPLY_TO = re.compile(r"""\bftask\s+reply\s+["']?([A-Za-z0-9][\w./-]*)""")
-BOARD = re.compile(r"\bftask(?:\s|\\\n)+(?:add|reply)\b")              # not --db: the wait reads the session's own board
+REPLY_TO = re.compile(r"""\bftask(?:(?i:\.exe)["']?)?\s+reply\s+["']?([A-Za-z0-9][\w./-]*)""")
+BOARD = re.compile(r"\bftask(?:(?i:\.exe)[\"']?)?(?:\s|[\\`]\r?\n)+(?:add|reply)\b")              # not --db: the wait reads the session's own board
 BOARD_TOOL = re.compile(r"(?:^|_)ftask_(?:add|reply)$")
 
 
 # ---- the board, through the `ftask` command or on its hosted address
 
+HIDDEN = {"creationflags": windows.NO_WINDOW} if windows else {}
+
+
+def program():
+    """The `ftask` command, or None."""
+    return windows.program("ftask") if windows else shutil.which("ftask")
+
+
 def ftask(*args):
+    exe = program()
+    if not exe:                                                       # never the bare name: Windows looks in the working folder first
+        return -1, ""
     try:
-        r = subprocess.run(["ftask", *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        r = subprocess.run([exe, *args], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8",
+                           timeout=30, **HIDDEN)
         return r.returncode, r.stdout
     except (OSError, subprocess.SubprocessError, ValueError):
         return -1, ""
@@ -134,14 +148,29 @@ class Held:
 
     def __init__(self, refs):
         self.since, self.asked, self.n, self.buf = dict(refs), {}, 0, b""
-        try:
-            self.p = subprocess.Popen(["ftask", "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        except OSError:
-            self.p = None
+        exe, self.p = program(), None
+        if not exe:
             return
+        try:
+            self.p = subprocess.Popen([exe, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, **HIDDEN)
+        except OSError:
+            return
+        self.came = queue.Queue()                                     # a thread reads: Windows cannot select() on a pipe
+        threading.Thread(target=self._read, args=(self.p.stdout,), daemon=True).start()
         self._send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "ftask-plugin"}})
         for ref in refs:
             self._ask(ref)
+
+    def _read(self, out):
+        with out:
+            data = b"-"
+            while data:
+                try:
+                    data = os.read(out.fileno(), 1 << 16)
+                except OSError:
+                    data = b""
+                self.came.put(data)
 
     def _send(self, method, params):
         self.n += 1
@@ -161,9 +190,10 @@ class Held:
         """Wait at most `seconds`; the tasks something happened on. None: it cannot hold a wait, look for yourself."""
         if not self.p:
             return None
-        if not select.select([self.p.stdout], [], [], seconds)[0]:
+        try:
+            data = self.came.get(timeout=seconds)
+        except queue.Empty:
             return set()
-        data = os.read(self.p.stdout.fileno(), 1 << 16)
         if not data:
             self.close()
             return None
@@ -190,11 +220,10 @@ class Held:
     def close(self):
         p, self.p = self.p, None
         if p:
-            for f in (p.stdin, p.stdout):
-                try:
-                    f.close()
-                except OSError:
-                    pass
+            try:
+                p.stdin.close()                                       # that ends it
+            except OSError:
+                pass
             try:
                 p.wait(5)
             except subprocess.TimeoutExpired:
@@ -237,18 +266,27 @@ def digest(text):
 
 def alive(pid):
     try:
+        if windows:
+            return int(pid) > 1 and windows.started(int(pid)) is not None
         os.kill(int(pid), 0)
         return int(pid) > 1
     except PermissionError:
         return True
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, OverflowError):
         return False
 
 
+def busy(do):
+    """Do this with a file that another hook may have open at this moment."""
+    return windows.patiently(do) if windows else do()
+
+
 def read(path):
-    try:
+    def get():
         with open(path, encoding="ascii") as f:
             return f.read().strip()
+    try:
+        return busy(get)
     except (OSError, ValueError):
         return ""
 
@@ -257,27 +295,30 @@ def write(path, text):
     tmp = f"{path}.{secrets.token_hex(4)}.tmp"
     with open(tmp, "w", encoding="ascii") as f:
         f.write(str(text))
-    os.replace(tmp, path)
+    busy(lambda: os.replace(tmp, path))
 
 
 def drop(path):
     try:
-        os.unlink(path)
+        busy(lambda: os.unlink(path))
     except OSError:
         pass
 
 
 def folder():
-    return digest(os.environ.get("CLAUDE_PROJECT_DIR", ""))          # not `cwd`, which follows Claude's own `cd`
+    d = os.environ.get("CLAUDE_PROJECT_DIR", "")                      # not `cwd`, which follows Claude's own `cd`
+    return digest(os.path.normcase(os.path.abspath(d)) if windows and d else d)
 
 
 def born(pid):
     """When that process started: a number in use again after a restart is not the same session."""
     try:
+        if windows:
+            return digest(windows.started(int(pid)) or "")
         r = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True, timeout=5,
                            env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
         return digest(" ".join(r.stdout.split())) if r.returncode == 0 else ""
-    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+    except (OSError, ValueError, TypeError, OverflowError, subprocess.SubprocessError):
         return ""
 
 
@@ -317,8 +358,15 @@ class Session:
     @contextmanager
     def locked(self):
         with open(self.at("lock"), "a") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            yield
+            if not windows:
+                fcntl.flock(f, fcntl.LOCK_EX)
+                yield
+                return
+            windows.lock(f)
+            try:
+                yield
+            finally:
+                windows.unlock(f)
 
     def take(self):
         """What is new on this session's tasks, marked as read: [(events, task)]. Call it locked."""
@@ -466,7 +514,7 @@ def wait_once(s):
         write(s.at("wait"), token)
 
     def mine():
-        return s.is_open() and read(s.at("wait")) == token
+        return s.is_open(sure=bool(windows)) and read(s.at("wait")) == token      # sure: Windows soon gives a number away again
 
     held, due, first = None, {}, {}
     tasks = dict(list(s.tasks().items())[:MAX_TASKS])
@@ -534,6 +582,16 @@ def tidy():
             shutil.rmtree(e.path, ignore_errors=True)
 
 
+def only_me(me):
+    """A Claude Code process has one session at a time. After /clear, or /resume in the same window, the one before is closed, also
+    when its SessionEnd hook was cut off: Claude Code gives those a second and a half, which a slow start can use up."""
+    pid = os.environ.get("CLAUDE_PID", "")
+    now = f"{pid} {born(pid)}"
+    for e in os.scandir(base()) if os.path.isdir(base()) else ():
+        if e.path != me.path and read(os.path.join(e.path, "pid")) == now:
+            drop(os.path.join(e.path, "pid"))
+
+
 def from_closed(me):
     """What the human did on the tasks of closed sessions in this folder. Only shown for now: a session that is opened and
     left again must not keep the answer from the one it was for. See take_over()."""
@@ -573,9 +631,9 @@ def take_over(me):
 
 
 def active():
-    return (os.environ.get("FTASK_WAKE", "").strip().lower() not in ("off", "0", "false", "no") and fcntl is not None
+    return (os.environ.get("FTASK_WAKE", "").strip().lower() not in ("off", "0", "false", "no")
             and alive(os.environ.get("CLAUDE_PID")) and os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") != "0"
-            and not os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk") and bool(hosted.configured() or shutil.which("ftask")))
+            and not os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk") and bool(hosted.configured() or program()))
 
 
 def main(waiting):
@@ -589,6 +647,8 @@ def main(waiting):
         return 0
     if not s or not active():
         return 0
+    if event == "SessionStart":
+        only_me(s)
     if not waiting:
         hosted.TIMEOUT = START_BUDGET / 2                                  # the session waits for this one
         found = from_closed(s)
@@ -613,6 +673,8 @@ def main(waiting):
 if __name__ == "__main__":
     code = 0
     try:
+        for stream in (sys.stdin, sys.stderr) if windows else ():      # elsewhere it is UTF-8 already
+            stream.reconfigure(encoding="utf-8", errors="replace")
         code = main(sys.argv[1:] == ["wait"])
     except Exception:  # noqa: BLE001  a hook must never break the session
         pass

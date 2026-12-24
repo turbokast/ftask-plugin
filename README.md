@@ -4,7 +4,8 @@ Skills and a Stop hook that make Claude Code hand anything that needs a person t
 [ftask](https://ftask.pages.dev) board, as short one-click tasks, instead of burying questions in chat.
 
 Needs a board: the free one on your own computer (`pipx install ftask`, then `ftask serve`), or a hosted one, with nothing more to
-install than this plugin. The hooks need `python3` (3.9 or newer), which macOS and Linux computers with developer tools have.
+install than this plugin. The hooks need Python 3.9 or newer: `python3` on macOS and Linux, where computers with developer tools have it; on
+Windows the one from python.org, with or without Git for Windows.
 
 ## Install
 
@@ -58,7 +59,10 @@ Switch them off with `FTASK_ASK_HOOK=off` (Stop hook) and `FTASK_WAKE=off` (wake
 - Once you have closed a task and Claude has been told, that task wakes it no more, also if you reopen it. The 20 newest open tasks
   of a session count.
 - The computer has to be on, and awake. Each time it wakes is a turn, and counts towards your Claude usage.
-- Needs ftask 0.3, and macOS or Linux. Not in `claude -p`: there Claude waits by asking the board. An idle session waits for up to two weeks.
+- Needs ftask 0.3 on macOS or Linux, 0.5 on Windows. Not in `claude -p`: there Claude waits by asking the board. An idle session waits for up to two weeks.
+- On Windows with Git Bash, the folder Claude was working in when it put the task there cannot be deleted or renamed while the
+  session waits. Close the session first.
+- Tried with Claude Code 2.1.357 on Linux and on Windows Server 2025, which shares its base with Windows 11.
 
 ## Codex
 
@@ -90,7 +94,7 @@ What to expect:
   runs. When you resume the session, it hears what you did right after its first turn.
 - The computer has to be on, and awake. Each time it wakes is a turn, and counts towards your Codex usage. A session waits for up
   to 7 days after its last turn.
-- Tried with Codex 0.174.0 on Linux, also with its background server at 0.180.0. Not tried on macOS. Needs `python3`. Not on Windows.
+- Tried with Codex 0.174.0 on Linux, also with its background server at 0.180.0. Not tried on macOS. Needs `python3`. The wake-up for Codex does not run on Windows.
 - The Stop hook that holds back questions is for Claude Code only. The skills come along, and use the board's tools or the `ftask` command.
 
 What runs: when Codex's turn ends and the session has tasks on the board, one small Python process stays in the background. It asks
@@ -112,7 +116,8 @@ With your board open, say to Claude Code:
 
 ## What runs in Claude Code, and what it can see
 
-The hooks are local Python scripts (`hooks/ask_via_board.py` and `hooks/wake.py`, with `hooks/hosted.py`; standard library only). They
+The hooks are local Python scripts (`hooks/ask_via_board.py` and `hooks/wake.py`, with `hooks/hosted.py` and `hooks/windows.py`; standard library only).
+The small `.ps1` files beside them only find Python and start those: each is written so that both sh and PowerShell can read it. They
 never open your conversation file, and with the free ftask they send nothing anywhere. With a hosted board, `wake.py` asks that board,
 and nobody else, what is new. Claude Code hands them these moments, with the text that belongs to each; they look at it and
 do not keep it:
@@ -120,7 +125,7 @@ do not keep it:
 | When | What it is handed | What it does |
 |---|---|---|
 | A turn starts (you send a prompt, or a background job reports back) | the prompt | Notes that a new turn began. |
-| Claude has run an `ftask` command, or the board's add or reply tool | the command | If it was `add` or `reply`, notes that this turn used the board, and which task it was, and `wake.py` stays running in the background with one `ftask mcp` process (with a hosted board: a small request every 3 seconds, after half an hour every 10) to hand Claude what you do on it. Now and then Claude Code also passes a command it cannot read. |
+| Claude has run an `ftask` command, or the board's add or reply tool | the command | If it was `add` or `reply`, notes that this turn used the board, and which task it was, and `wake.py` stays running in the background with one `ftask mcp` process, and on a Windows without Git Bash one PowerShell (with a hosted board: a small request every 3 seconds, after half an hour every 10) to hand Claude what you do on it. Now and then Claude Code also passes a command it cannot read. |
 | Claude stops | the final reply | Looks for a question or a request near the end, and holds it back once if the turn did not use the board. It goes by wording, so it can misjudge. The background wait goes on while the session has open tasks on the board. |
 | A session starts or is resumed | the folder | Looks whether you acted on tasks of a closed session, as described above. |
 | The session ends | nothing they use | Deletes the note and ends the wait, within about two seconds (up to about 10 if a hosted board is not answering just then). If Claude Code is killed the wait ends too. |
@@ -143,8 +148,9 @@ choose to keep it.
 
 If something looks wrong with a hosted board: `/mcp` says whether `board` is connected. "Config issue" means the address is missing,
 a refused key was cancelled or not pasted whole. The address must start with `https://`. If the tools work but Claude never wakes up,
-see that `python3` runs in your terminal and can open https addresses (Python from python.org on a Mac needs its "Install
-Certificates" step once). With the free ftask: check that `ftask --version` answers in your terminal and that `ftask serve` is running. Problems and
+see that `python3` (Windows: `python` or `py`) runs in your terminal and can open https addresses (Python from python.org on a Mac needs its "Install
+Certificates" step once). On a Windows without Git Bash the hooks are PowerShell scripts: a company policy that allows signed scripts only stops them.
+With the free ftask: check that `ftask --version` answers in your terminal and that `ftask serve` is running. Problems and
 questions: https://github.com/turbokast/ftask-plugin/issues or support@turbokast.com.
 
 ## Tests
@@ -152,5 +158,7 @@ questions: https://github.com/turbokast/ftask-plugin/issues or support@turbokast
 ```
 python3 -m unittest discover -s tests
 ```
+
+On Windows: `py -3 -m unittest discover -s tests`.
 
 MIT licence.

@@ -82,10 +82,10 @@ class HostedWakeTests(test_wake.WakeTests):
 
     def setUp(self):
         super().setUp()
-        os.unlink(self.dir + "/bin/ftask")
+        os.unlink(self.dir + "/bin/ftask" + (".exe" if os.name == "nt" else ""))
         self.http = Board(self.dir)
         self.addCleanup(lambda: (self.http.shutdown(), self.http.server_close()))
-        self.env.update({URL: self.http.url, KEY: GOOD, "PATH": self.dir + "/bin:/usr/bin:/bin"})
+        self.env.update({URL: self.http.url, KEY: GOOD, "PATH": os.pathsep.join((self.dir + "/bin", *([os.path.dirname(sys.executable)] if os.name == "nt" else ["/usr/bin", "/bin"])))})
 
     def quiet(self, p, seconds=4):
         super().quiet(p, max(seconds, 4))

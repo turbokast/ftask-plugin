@@ -30,9 +30,10 @@ class HookTests(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.bin = os.path.join(self.dir.name, "bin")                  # a stand-in `ftask`, so the script sees it installed
         os.mkdir(self.bin)
-        with open(os.path.join(self.bin, "ftask"), "w") as f:
-            f.write("#!/bin/sh\n")
-        os.chmod(os.path.join(self.bin, "ftask"), 0o755)
+        stand_in = os.path.join(self.bin, "ftask.cmd" if os.name == "nt" else "ftask")
+        with open(stand_in, "w") as f:
+            f.write("" if os.name == "nt" else "#!/bin/sh\n")
+        os.chmod(stand_in, 0o755)
         self.data = os.path.join(self.dir.name, "data")
         os.environ["CLAUDE_PLUGIN_DATA"] = self.data
         self.addCleanup(os.environ.pop, "CLAUDE_PLUGIN_DATA", None)
@@ -122,7 +123,7 @@ class HookTests(unittest.TestCase):
 
     def test_other_ways_to_write_the_command(self):
         for cmd in ("ftask --db /tmp/x.db add --title X", "ftask \\\n  add --title X", "/home/user/.local/bin/ftask add --title X",
-                    "echo '{}' | ftask add --json -"):
+                    "echo '{}' | ftask add --json -", "ftask `\r\n  add --title X", "& \"C:\\a b\\ftask.exe\" add --title X"):
             self.assertIsNone(self.turn(bash(cmd)), cmd)
 
     def test_what_counts_as_asking(self):
@@ -150,8 +151,8 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(set(hooks["hooks"]), {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd"})
         for groups in hooks["hooks"].values():
             for x in (x for g in groups for x in g["hooks"]):
-                self.assertRegex(x["command"], r'^python3 "\$\{CLAUDE_PLUGIN_ROOT\}/hooks/(ask_via_board|wake)\.py"( wait)?$')
-                self.assertEqual(x["command"].endswith(" wait"), x.get("asyncRewake", False))     # only the wait runs behind
+                self.assertRegex(x["command"], r'^\. "\$\{CLAUDE_PLUGIN_ROOT\}/hooks/(ask|wake|wait)\.ps1"; exit \$LASTEXITCODE$')
+                self.assertEqual("/wait.ps1" in x["command"], x.get("asyncRewake", False))     # only the wait runs behind
                 self.assertLess(x["timeout"] * 1000, 2 ** 31)                                      # a longer timer fires at once
         for name in ("ftask-board", "ftask-queue", "ftask-handoff"):
             text = open(os.path.join(ROOT, "skills", name, "SKILL.md")).read()

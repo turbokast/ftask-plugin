@@ -2,15 +2,21 @@
 """A stand-in for the `ftask` command: just what hooks/wake.py uses, on a JSON file (FAKE_BOARD)."""
 import json
 import os
+import queue
 import sys
+import threading
 import time
 
 FILE = os.environ.get("FAKE_BOARD", "")
 
 
 def board():
-    with open(FILE) as f:
-        return json.load(f)
+    for _ in range(100):
+        try:
+            with open(FILE) as f:
+                return json.load(f)
+        except PermissionError:                 # Windows, while a test replaces it
+            time.sleep(0.02)
 
 
 def look(ref, since):
@@ -28,16 +34,24 @@ def look(ref, since):
 
 def mcp():
     held = {}
-    os.set_blocking(0, False)
+    came = queue.Queue()
+
+    def reader():
+        data = b"-"
+        while data:
+            data = os.read(0, 65536)
+            came.put(data)
+
+    threading.Thread(target=reader, daemon=True).start()
     buf = b""
     while True:
         try:
-            data = os.read(0, 65536)
+            data = came.get(timeout=0.05)
             if not data:
                 return
             buf += data
-        except BlockingIOError:
-            time.sleep(0.05)
+        except queue.Empty:
+            pass
         *lines, buf = buf.split(b"\n")
         for m in map(json.loads, lines):
             if m["method"] == "tools/call":

@@ -33,7 +33,7 @@ ASKS = re.compile(
     r"\byour call\b|\bwhich (?:one )?(?:do )?you (?:want|prefer)\b|\bif you(?:'d| would) like(?:,? i\b| me\b)|\bplease (?:run|type|press|"
     r"confirm|approve|check|reply|answer|decide|choose)\b|\byou(?:'ll| will) need to\b|(?:^|[.:;]\s+|\bthen )(?:run|type) `)",
     re.I | re.M)
-BOARD = re.compile(r"\bftask(?:\s+--db(?:\s+|=)\S+)?(?:\s|\\\n)+(?:add|reply)\b")
+BOARD = re.compile(r"\bftask(?:(?i:\.exe)[\"']?)?(?:\s+--db(?:\s+|=)\S+)?(?:\s|[\\`]\r?\n)+(?:add|reply)\b")
 BOARD_TOOL = re.compile(r"(?:^|_)ftask_(?:add|reply)$")            # the same through the MCP server, `ftask mcp`
 
 
@@ -143,6 +143,8 @@ def main():
 
 if __name__ == "__main__":
     try:
+        if os.name == "nt":                                           # elsewhere it is UTF-8 already
+            sys.stdin.reconfigure(encoding="utf-8", errors="replace")
         main()
     except Exception:  # noqa: BLE001  a hook must never break the session
         pass
