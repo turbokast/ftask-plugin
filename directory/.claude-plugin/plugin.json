@@ -1,0 +1,13 @@
+{
+  "name": "ftask",
+  "displayName": "ftask: tasks for the human",
+  "version": "1.0.0",
+  "description": "Skills that teach Claude to put anything needing a person on your ftask board as a short one-click task, to work its own queue of follow-ups, and to hand off cleanly at the end of a session. Works with the free ftask on your own computer, or a hosted board.",
+  "icon": "./.claude-plugin/icon.png",
+  "author": { "name": "TurboKast Ltd", "url": "https://ftask.dev" },
+  "homepage": "https://ftask.dev",
+  "repository": "https://github.com/turbokast/ftask-plugin",
+  "license": "MIT",
+  "privacyPolicyUrl": "https://ftask.dev/cloud/privacy",
+  "keywords": ["human-in-the-loop", "task-inbox", "agents", "skills"]
+}
