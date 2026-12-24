@@ -1,7 +1,7 @@
 {
   "name": "ftask",
   "displayName": "ftask: tasks for the human",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Agent skills for the ftask board: put anything that needs a person on their board as a short one-click task, work your own queue, hand off cleanly at the end of a session, a Stop hook that holds back a chat question with no task, and Claude wakes up when you answer on the board. For the free ftask on your own computer, or a hosted board.",
   "icon": "./assets/icon-1024.png",
   "author": {
