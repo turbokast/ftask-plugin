@@ -1,7 +1,7 @@
 # ftask plugin for Claude Code and Codex
 
 Skills and a Stop hook that make Claude Code hand anything that needs a person to your
-[ftask](https://ftask.pages.dev) board, as short one-click tasks, instead of burying questions in chat.
+[ftask](https://ftask.dev) board, as short one-click tasks, instead of burying questions in chat.
 
 Needs a board: the free one on your own computer (`pipx install ftask`, then `ftask serve`), or a hosted one, with nothing more to
 install than this plugin. The hooks need Python 3.9 or newer: `python3` on macOS and Linux, where computers with developer tools have it; on
@@ -44,9 +44,32 @@ Connected Claude Code to that board earlier with `claude mcp add`? Take the old 
 | `ftask-queue` skill | The agent's own follow-ups as a queue (`ftask agent next / defer / promote / drop`): a promise becomes a dated task, one task at a time, a chore cannot be put off forever. |
 | `ftask-handoff` skill | End of session: a hand-off note on every task worked, finished-but-not-live work gets a go-live task, promises become dated tasks, claims released. |
 | Stop hook | If Claude's final reply asks you something and that turn put nothing on the board, the stop is held back once and Claude is asked to make it a task (or stop asking). Never blocks twice in a row; does nothing without a board. |
+| Question box | Claude Code's own question box waits in the terminal, where you do not see it once you have walked away. Have you not typed for 5 minutes, or did you just answer on the board? Then the question goes to your board instead. While you are at the keyboard the box opens as always. |
 | Wake-up | Claude has stopped, and you answer on the board, from your phone for instance: the session carries on by itself. In any terminal. |
 
-Switch them off with `FTASK_ASK_HOOK=off` (Stop hook) and `FTASK_WAKE=off` (wake-up) in the environment.
+Switch them off with `FTASK_ASK_HOOK=off` (Stop hook and question box) and `FTASK_WAKE=off` (wake-up) in the environment.
+
+### At the keyboard, or away
+
+Claude Code can ask you something in a box in the terminal, with choices to pick from. The plugin decides where such a question goes
+by when you last typed a prompt or answered a box in that session:
+
+- Less than 5 minutes ago: the box opens, as always.
+- Longer ago: the box is turned away and Claude puts the question on your board. So too when it was your answer on the board that
+  woke Claude: then you are at the board, not at the keyboard. A second try before anything went to the board does open the box, so that
+  nothing gets stuck when the board cannot be reached.
+- You typed, and walked away at once? Then the box opens and stays open, unless you let Claude Code close it: in `/config`, set
+  "Question auto-continue timeout" to 5 minutes (it is off unless you set it). When a box closes that way, the plugin has Claude put
+  what you left open on your board. Claude Code does not count down while the terminal says its window is in front, and never in a background
+  session, with Remote Control or in screen reader mode: switch to another window when you go.
+- In plan mode the box always opens: planning is something you do together.
+
+Another number of minutes: `FTASK_BOX_MINUTES=15` in the environment. `0` sends every question to the board, `off` leaves the box alone.
+Reading along for a long time without typing counts as away. A prompt that `/loop` or a schedule sends looks like typing to the plugin:
+for work that runs overnight that way, set `0`. A box for permission to use a tool is not a question and stays in the
+terminal: allow the board (`/permissions`: `Bash(ftask *)`, or `mcp__plugin_ftask_board` with a hosted one), or Claude's request to put
+the question there waits for you too. Tried with Claude Code 2.1.358 on Linux. On Windows its
+automated tests pass, but it has not been tried in a real session there; not tried on macOS.
 
 ### When it wakes up
 
@@ -124,13 +147,16 @@ do not keep it:
 
 | When | What it is handed | What it does |
 |---|---|---|
-| A turn starts (you send a prompt, or a background job reports back) | the prompt | Notes that a new turn began. |
+| A turn starts (you send a prompt, or a background job reports back) | the prompt | Notes that a new turn began, and the time if it was you. |
 | Claude has run an `ftask` command, or the board's add or reply tool | the command | If it was `add` or `reply`, notes that this turn used the board, and which task it was, and `wake.py` stays running in the background with one `ftask mcp` process, and on a Windows without Git Bash one PowerShell (with a hosted board: a small request every 3 seconds, after half an hour every 10) to hand Claude what you do on it. Now and then Claude Code also passes a command it cannot read. |
+| Claude wants to open its question box | the questions | Compares the time you last typed with the clock, and turns the box away if that is too long ago. |
+| The question box closed | the questions and your answers | Notes the time. If nobody answered, tells Claude to use the board. |
 | Claude stops | the final reply | Looks for a question or a request near the end, and holds it back once if the turn did not use the board. It goes by wording, so it can misjudge. The background wait goes on while the session has open tasks on the board. |
 | A session starts or is resumed | the folder | Looks whether you acted on tasks of a closed session, as described above. |
 | The session ends | nothing they use | Deletes the note and ends the wait, within about two seconds (up to about 10 if a hosted board is not answering just then). If Claude Code is killed the wait ends too. |
 
-What is kept, in the plugin's own data folder: per session a single 0 or 1, deleted at your next prompt after a week if it was left
+What is kept, in the plugin's own data folder: per session one digit (this turn used the board, or did not, or had a box turned away) and the time you last typed or answered (0 when you
+seem to be away), deleted when the session ends, or at your next prompt after a week if it was left
 behind; and for a session with open tasks their ids, how far each was read (a number), Claude Code's process number, and hashes of
 the session's id and of the folder's path, deleted when the tasks are closed or after a month. None of your words. With both hooks
 switched off, or without a board, nothing is noted. The skills tell Claude to use your board. The `ftask` command keeps your tasks

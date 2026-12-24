@@ -6,15 +6,22 @@ question, "let me know", "please confirm", "run this") and this turn neither add
 is blocked once with instructions: put it on the board, or rewrite the reply so it asks nothing. It never blocks twice
 in a row (stop_hook_active) and never fails the session.
 
-How it knows, without ever opening the conversation file: one small file per session, holding a 0 or a 1.
-  UserPromptSubmit                         writes 0: a new turn, nothing on the board yet
+Claude Code's own question box (AskUserQuestion) waits in the terminal, where nobody who walked away sees it. Somebody who
+typed in the last few minutes gets the box as always. Otherwise it is turned away once, with the same instructions. A box that
+Claude Code closed because nobody answered (its setting askUserQuestionTimeout) goes to the board too.
+
+How it knows, without ever opening the conversation file: one small file per session, holding a digit and a time.
+  UserPromptSubmit                         writes 0: a new turn, nothing on the board yet; and the time, if a person typed it
+  PreToolUse (AskUserQuestion)             writes 2 when it turns the box away: the next one opens, so that nobody gets stuck
+  PostToolUse (AskUserQuestion)            writes the time: somebody answered; or 0 as the time: nobody did
   PostToolUse (ftask add, ftask reply)     writes 1
   Stop                                     reads it, and the final reply that Claude Code hands to Stop hooks
   SessionEnd                               deletes it
 With no such file (the plugin was installed in the middle of a turn, or the folder cannot be written) the stop goes through.
 Nothing else is stored, and this script sends nothing anywhere.
 
-Off switch: FTASK_ASK_HOOK=off in the environment. It also does nothing without a board: no `ftask`
+FTASK_BOX_MINUTES in the environment: how old the last typing may be for the box to open. 5 when not set; 0 is never, off is always.
+Off switch for everything here: FTASK_ASK_HOOK=off. It also does nothing without a board: no `ftask`
 command, and no hosted board in the plugin's options (hosted.py).
 """
 import hashlib
@@ -36,6 +43,9 @@ ASKS = re.compile(
 BOARD = re.compile(r"\bftask(?:(?i:\.exe)[\"']?)?(?:\s+--db(?:\s+|=)\S+)?(?:\s|[\\`]\r?\n)+(?:add|reply)\b")
 BOARD_TOOL = re.compile(r"(?:^|_)ftask_(?:add|reply)$")            # the same through the MCP server, `ftask mcp`
 
+NOT_TYPED = ("<task-notification", "<cross-session-message")       # how such a prompt begins
+BOX = "AskUserQuestion"                                            # Claude Code's own question box
+
 
 def tail_text(msg, chars=900):
     msg = re.sub(r"```.*?```", " ", msg or "", flags=re.S)          # code is not a question
@@ -45,23 +55,40 @@ def tail_text(msg, chars=900):
 
 
 def turn_file(h):
-    """Where this session's 0 or 1 is kept, in the plugin's own data folder; None if there is no such folder."""
+    """Where this session's digit and time are kept, in the plugin's own data folder; None if there is no such folder."""
     base, sid = os.environ.get("CLAUDE_PLUGIN_DATA"), h.get("session_id")
     if not base or not sid:
         return None
     return os.path.join(base, "turns", hashlib.sha256(str(sid).encode()).hexdigest()[:32])
 
 
-def write_turn(h, value):
+def read_turn(h):
+    """(digit, when the human last typed or answered here in seconds, 0 for "not here"), or None when it is not known."""
+    try:
+        with open(turn_file(h), encoding="ascii") as f:
+            digit, when = f.read(40).split()
+        return digit, int(when)
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def write_turn(h, digit, when):
     path = turn_file(h)
     if path:
         os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
         with open(path, "w", encoding="ascii") as f:
-            f.write(value)
+            f.write(f"{digit} {int(when)}")
 
 
 def new_turn(h, keep_days=7):
-    write_turn(h, "0")
+    said, before = str(h.get("prompt") or "").lstrip(), read_turn(h)
+    when = time.time()
+    if said.startswith(NOT_TYPED):                                    # a report or another session: nobody typed this here
+        if "acted on their ftask board" in said:                      # wake.py: the human is at the board, not here
+            when = 0
+        elif before:
+            when = before[1]
+    write_turn(h, "0", when)
     path = turn_file(h)
     if path:                                                          # sessions that never said goodbye
         for e in os.scandir(os.path.dirname(path)):
@@ -85,12 +112,8 @@ def used_board(h):
 
 def nothing_on_board(h):
     """True only when this turn is known to have put nothing on the board."""
-    path = turn_file(h)
-    try:
-        with open(path, encoding="ascii") as f:
-            return f.read(1) == "0"
-    except (OSError, TypeError):
-        return False
+    now = read_turn(h)
+    return bool(now) and now[0] != "1"
 
 
 def active():
@@ -123,9 +146,53 @@ def decide(h):
         "to run a command you could run yourself.")}
 
 
+def box_minutes():
+    """How many minutes after the human last typed the question box may still open; None: always."""
+    said = os.environ.get("FTASK_BOX_MINUTES", "").strip().lower()
+    if said in ("off", "false", "no"):
+        return None
+    try:
+        return max(0.0, float(said))
+    except ValueError:
+        return 5.0
+
+
+EACH = ", one step for each question. Then do what does not depend on the answer, and end your turn saying that it is on the board"
+
+
+def box_opens(h):
+    """The hook's answer when Claude wants to open its question box: None to let it, else the refusal."""
+    minutes, now = box_minutes(), read_turn(h)
+    if minutes is None or not now or now[0] == "2" or h.get("permission_mode") == "plan":     # planning is done together
+        return None
+    if minutes and time.time() - now[1] < minutes * 60:
+        return None
+    write_turn(h, "2", now[1])
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": (
+        ("The human wants questions" if not minutes else "The human has not typed here for a while and may be away, where a box in "
+         "the terminal waits unseen. This question belongs") + " on their ftask board instead. Put " + (HOSTED if hosted.configured() else COMMAND)
+        + EACH + ". Only if the board cannot be reached, ask with this tool again: the box will open.")}}
+
+
+def box_closed(h):
+    """After the box: somebody answered, or Claude Code closed it because nobody did."""
+    now, got = read_turn(h), h.get("tool_response")
+    if not isinstance(got, dict) or not got.get("afkTimeoutMs"):
+        if now:
+            write_turn(h, now[0], time.time())
+        return None
+    if box_minutes() is None or h.get("permission_mode") == "plan":
+        return None
+    if now:
+        write_turn(h, "0", 0)
+    return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": (
+        "The question box closed by itself before everything was answered, so the human is probably away. What is still open and still "
+        "matters belongs on their ftask board: put " + (HOSTED if hosted.configured() else COMMAND) + EACH + ".")}}
+
+
 def main():
     h = json.load(sys.stdin)
-    event = h.get("hook_event_name")
+    event, out = h.get("hook_event_name"), None
     if event == "SessionEnd":
         end_session(h)
     elif not active():
@@ -133,12 +200,17 @@ def main():
     elif event == "UserPromptSubmit":
         new_turn(h)
     elif event == "PostToolUse":
-        if used_board(h):
-            write_turn(h, "1")
+        if h.get("tool_name") == BOX:
+            out = box_closed(h)
+        elif used_board(h):
+            write_turn(h, "1", (read_turn(h) or ("", time.time()))[1])
+    elif event == "PreToolUse":
+        if h.get("tool_name") == BOX:
+            out = box_opens(h)
     else:
         out = decide(h)
-        if out:
-            print(json.dumps(out))
+    if out:
+        print(json.dumps(out))
 
 
 if __name__ == "__main__":

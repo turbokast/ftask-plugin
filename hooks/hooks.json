@@ -1,5 +1,5 @@
 {
-  "description": "Hold back a final reply that asks the human something when this turn put nothing on the ftask board, and wake the session when the human acts on a task it put there. Never opens the conversation file.",
+  "description": "Hold back a final reply that asks the human something when this turn put nothing on the ftask board, send a question box to the board when the human seems to be away, and wake the session when the human acts on a task it put there. Never opens the conversation file.",
   "hooks": {
     "SessionStart": [
       {
@@ -41,6 +41,19 @@
             "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.ps1\"; exit $LASTEXITCODE",
             "asyncRewake": true,
             "timeout": 1209600
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/ask.ps1\"; exit $LASTEXITCODE",
+            "timeout": 10,
+            "onFailure": "continue"
           }
         ]
       }
@@ -116,6 +129,16 @@
             "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.ps1\"; exit $LASTEXITCODE",
             "timeout": 1209600,
             "asyncRewake": true
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/hooks/ask.ps1\"; exit $LASTEXITCODE",
+            "timeout": 10
           }
         ]
       }

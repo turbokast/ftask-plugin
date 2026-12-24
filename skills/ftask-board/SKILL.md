@@ -78,3 +78,10 @@ This plugin also installs a Stop hook: if your final reply asks the human someth
 no reply on one, the stop is held back once and you are asked to put it on the board (or to stop asking). If the question
 is on the board already, do not add it again: end by saying so. The human can switch the hook off with
 `FTASK_ASK_HOOK=off`.
+
+## Claude Code's question box
+
+`AskUserQuestion` opens a box in the terminal. It is fine while the human is there and typing. After a long piece of work,
+or when they said they are leaving or named their board, do not use it: put the question on the board. If they have not typed for
+some minutes, the plugin turns the box away and says so: put the question on the board, one step for each, and carry on with
+what does not depend on it.
